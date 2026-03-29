@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --color-game-yellow: #FFD700;
+  --color-game-blue: #00BFFF;
+  --color-game-red: #FF4500;
+  --color-game-green: #32CD32;
+  --color-game-purple: #9370DB;
+  
+  --font-display: "Luckiest Guy", cursive;
+}
+
+@layer base {
+  body {
+    @apply bg-slate-900 text-white overflow-hidden m-0 p-0;
+    font-family: 'Inter', sans-serif;
+    user-select: none;
+  }
+}
+
+@keyframes pull-left {
+  0% { transform: translateX(0) skewX(0); }
+  50% { transform: translateX(-15px) skewX(-10deg); }
+  100% { transform: translateX(0) skewX(0); }
+}
+
+@keyframes pull-right {
+  0% { transform: translateX(0) skewX(0); }
+  50% { transform: translateX(15px) skewX(10deg); }
+  100% { transform: translateX(0) skewX(0); }
+}
+
+.animate-pull-left {
+  animation: pull-left 0.5s ease-in-out;
+}
+
+.animate-pull-right {
+  animation: pull-right 0.5s ease-in-out;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.animate-float {
+  animation: float 3s ease-in-out infinite;
+}
+
+.game-panel {
+  @apply bg-slate-800/80 backdrop-blur-md border-4 border-white/10 rounded-[2rem] shadow-2xl;
+}
+
+.btn-game {
+  @apply px-6 py-3 font-black rounded-2xl transition-all active:scale-95;
+}
+
+.btn-yellow {
+  @apply bg-game-yellow text-slate-900 shadow-[0_6px_0_#B8860B] hover:shadow-[0_4px_0_#B8860B] hover:translate-y-[2px];
+}
+
+.btn-blue {
+  @apply bg-game-blue text-white shadow-[0_6px_0_#008B8B] hover:shadow-[0_4px_0_#008B8B] hover:translate-y-[2px];
+}

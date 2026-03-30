@@ -1,18 +1,42 @@
-export type Level = 'A1' | 'A2' | 'B1' | 'B2';
+export type Level = 
+  | 'Cuarto NP' | 'Quinto NP' | 'Sexto NP'
+  | '1ero NS' | '2do NS' | '3ero NS' 
+  | '4to NS' | '5to NS' | '6to NS';
+
+export type ExerciseType = 
+  | 'Multiple Choice' 
+  | 'Complete Sentences' 
+  | 'Vocabulary with Images' 
+  | 'Unscramble' 
+  | 'Fill in the blanks';
 
 export interface Question {
   id: string;
+  type: ExerciseType;
   question: string;
-  options: string[];
+  options?: string[]; // For Multiple Choice
   correctAnswer: string;
+  imageUrl?: string; // For Vocabulary with Images
 }
 
-export interface Exercise {
+export interface Activity {
   id: string;
-  topic: string;
+  name: string;
+  type: ExerciseType;
   level: Level;
   questions: Question[];
-  fileName?: string;
+}
+
+export interface Lesson {
+  id: string;
+  name: string;
+  activities: Activity[];
+}
+
+export interface Module {
+  id: string;
+  name: string;
+  lessons: Lesson[];
 }
 
 export interface Team {
@@ -34,4 +58,7 @@ export interface GameState {
   timer: number;
   isPaused: boolean;
   winner: string | null;
+  selectedModuleId?: string;
+  selectedLessonId?: string;
+  selectedActivityId?: string;
 }

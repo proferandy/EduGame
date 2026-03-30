@@ -18,7 +18,7 @@ import {
   Layout
 } from 'lucide-react';
 import { generateQuestion } from './services/geminiService';
-import { GameState, Level, Team, Question, Exercise } from './types';
+import { GameState, Level, Team, Question, Module, Lesson, Activity, ExerciseType } from './types';
 import { cn } from './lib/utils';
 
 // --- Character Component ---
@@ -56,7 +56,7 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>({
     isStarted: false,
     topic: '',
-    level: 'A1',
+    level: 'Cuarto NP',
     team1: { name: 'Team Yellow', score: 0, currentQuestion: null, nextQuestion: null, feedback: null, lastResponseTime: null },
     team2: { name: 'Team Blue', score: 0, currentQuestion: null, nextQuestion: null, feedback: null, lastResponseTime: null },
     ropePosition: 0,
@@ -65,10 +65,25 @@ export default function App() {
     winner: null
   });
 
-  const [exercises, setExercises] = useState<Exercise[]>(() => {
-    const saved = localStorage.getItem('edugames_exercises');
+  const [modules, setModules] = useState<Module[]>(() => {
+    const saved = localStorage.getItem('edugames_modules');
     return saved ? JSON.parse(saved) : [];
   });
+
+  const [settingsStep, setSettingsStep] = useState<'modules' | 'activity-type' | 'questions'>('modules');
+  const [currentEditingModule, setCurrentEditingModule] = useState<Module | null>(null);
+  const [currentEditingLesson, setCurrentEditingLesson] = useState<Lesson | null>(null);
+  const [currentEditingActivity, setCurrentEditingActivity] = useState<Activity | null>(null);
+
+  const [newModuleName, setNewModuleName] = useState('');
+  const [newLessonName, setNewLessonName] = useState('');
+  const [newActivityName, setNewActivityName] = useState('');
+  const [newActivityType, setNewActivityType] = useState<ExerciseType>('Multiple Choice');
+  const [newActivityLevel, setNewActivityLevel] = useState<Level>('Cuarto NP');
+
+  const [manualQuestion, setManualQuestion] = useState('');
+  const [manualAnswer, setManualAnswer] = useState('');
+  const [manualOptions, setManualOptions] = useState<string[]>(['', '', '', '']);
 
   const [availableTopics, setAvailableTopics] = useState<string[]>(() => {
     const saved = localStorage.getItem('edugames_topics');
@@ -86,9 +101,12 @@ export default function App() {
   });
 
   const [newTopicInput, setNewTopicInput] = useState('');
-  const [isTopicSelectorOpen, setIsTopicSelectorOpen] = useState(false);
+  const [isModuleSelectorOpen, setIsModuleSelectorOpen] = useState(false);
 
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isPasswordPromptOpen, setIsPasswordPromptOpen] = useState(false);
+  const [adminCodeInput, setAdminCodeInput] = useState('');
+  const [passwordError, setPasswordError] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
   const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'model', text: string }[]>([]);
   const [isChatLoading, setIsChatLoading] = useState(false);
@@ -98,12 +116,18 @@ export default function App() {
   // --- Game Logic ---
   const fetchNextQuestion = async (teamNum: 1 | 2) => {
     const q = await generateQuestion(gameState.topic, gameState.level);
-    const uniqueId = `${q.id}-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+    const uniqueId = `${q.id || 'q'}-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
     setGameState(prev => ({
       ...prev,
       [`team${teamNum}`]: { 
         ...prev[`team${teamNum}` as 'team1' | 'team2'], 
-        nextQuestion: { ...q, id: uniqueId }
+        nextQuestion: { 
+          id: uniqueId,
+          type: 'Multiple Choice',
+          question: q.question || 'Loading...',
+          options: q.options || ['', '', '', ''],
+          correctAnswer: q.correctAnswer || ''
+        }
       }
     }));
   };
@@ -123,15 +147,19 @@ export default function App() {
     ]);
     
     const now = Date.now();
-    const q1Unique = { ...q1, id: `${q1.id}-t1-${now}-${Math.random().toString(36).substr(2, 5)}` };
-    const q2Unique = { ...q2, id: `${q2.id}-t2-${now}-${Math.random().toString(36).substr(2, 5)}` };
-    const n1Unique = { ...n1, id: `${n1.id}-t1n-${now}-${Math.random().toString(36).substr(2, 5)}` };
-    const n2Unique = { ...n2, id: `${n2.id}-t2n-${now}-${Math.random().toString(36).substr(2, 5)}` };
+    
+    const createQ = (q: Partial<Question>, suffix: string) => ({
+      id: `${q.id || 'q'}-${suffix}-${now}-${Math.random().toString(36).substr(2, 5)}`,
+      type: 'Multiple Choice' as ExerciseType,
+      question: q.question || 'Loading...',
+      options: q.options || ['', '', '', ''],
+      correctAnswer: q.correctAnswer || ''
+    });
 
     setGameState(prev => ({
       ...prev,
-      team1: { ...prev.team1, currentQuestion: q1Unique, nextQuestion: n1Unique, score: 0, lastResponseTime: now },
-      team2: { ...prev.team2, currentQuestion: q2Unique, nextQuestion: n2Unique, score: 0, lastResponseTime: now }
+      team1: { ...prev.team1, currentQuestion: createQ(q1, 't1'), nextQuestion: createQ(n1, 't1n'), score: 0, lastResponseTime: now },
+      team2: { ...prev.team2, currentQuestion: createQ(q2, 't2'), nextQuestion: createQ(n2, 't2n'), score: 0, lastResponseTime: now }
     }));
   };
 
@@ -224,37 +252,14 @@ export default function App() {
     }
   };
 
-  // --- Teacher Panel Logic ---
-  const addTopic = () => {
-    if (!newTopicInput.trim() || availableTopics.includes(newTopicInput.trim())) return;
-    const updated = [...availableTopics, newTopicInput.trim()];
-    setAvailableTopics(updated);
-    localStorage.setItem('edugames_topics', JSON.stringify(updated));
-    setNewTopicInput('');
-  };
-
-  const removeTopic = (topic: string) => {
-    const updated = availableTopics.filter(t => t !== topic);
-    setAvailableTopics(updated);
-    localStorage.setItem('edugames_topics', JSON.stringify(updated));
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    // Simulation of PDF processing
-    const newExercise: Exercise = {
-      id: Math.random().toString(36).substr(2, 9),
-      topic: gameState.topic || 'New Topic',
-      level: gameState.level,
-      questions: [], // In real app, extract from PDF
-      fileName: file.name
-    };
-    
-    const updated = [...exercises, newExercise];
-    setExercises(updated);
-    localStorage.setItem('edugames_exercises', JSON.stringify(updated));
+  // --- Settings Logic ---
+  const addModule = () => {
+    if (!newModuleName.trim()) return;
+    const newModule: Module = { id: Math.random().toString(36).substr(2, 9), name: newModuleName, lessons: [] };
+    const updated = [...modules, newModule];
+    setModules(updated);
+    localStorage.setItem('edugames_modules', JSON.stringify(updated));
+    setNewModuleName('');
   };
 
   return (
@@ -268,7 +273,7 @@ export default function App() {
             exit={{ opacity: 0, scale: 1.1 }}
             className="flex-1 flex flex-col items-center justify-center p-6"
           >
-            <div className="text-center mb-12">
+            <div className="text-center mb-12 relative">
               <h1 className="text-6xl font-black text-game-yellow drop-shadow-lg italic tracking-tighter">
                 EduGames
               </h1>
@@ -298,97 +303,117 @@ export default function App() {
               </div>
 
               <div className="space-y-2 relative">
-                <label className="text-xs font-black text-white/40 uppercase tracking-widest">Topic (Multi-select)</label>
+                <label className="text-xs font-black text-white/40 uppercase tracking-widest">Select Module / Activity</label>
                 <button 
-                  onClick={() => setIsTopicSelectorOpen(!isTopicSelectorOpen)}
+                  onClick={() => setIsModuleSelectorOpen(!isModuleSelectorOpen)}
                   className={cn(
                     "w-full bg-slate-900 border-2 rounded-xl p-3 font-bold text-left flex justify-between items-center transition-all",
-                    isTopicSelectorOpen ? "border-game-green shadow-[0_0_15px_rgba(34,139,34,0.2)]" : "border-white/10 hover:border-white/20"
+                    isModuleSelectorOpen ? "border-game-purple shadow-[0_0_15px_rgba(106,13,173,0.2)]" : "border-white/10 hover:border-white/20"
                   )}
                 >
                   <span className={cn("truncate pr-4", gameState.topic ? "text-white" : "text-white/20")}>
-                    {gameState.topic || "Select topics..."}
+                    {gameState.topic || "Choose from your modules..."}
                   </span>
-                  <ChevronRight className={cn("w-5 h-5 transition-transform shrink-0", isTopicSelectorOpen ? "rotate-90 text-game-green" : "text-white/20")} />
+                  <ChevronRight className={cn("w-5 h-5 transition-transform shrink-0", isModuleSelectorOpen ? "rotate-90 text-game-purple" : "text-white/20")} />
                 </button>
                 
                 <AnimatePresence>
-                  {isTopicSelectorOpen && (
+                  {isModuleSelectorOpen && (
                     <motion.div 
                       initial={{ opacity: 0, y: -10, scale: 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                      className="absolute top-full left-0 right-0 mt-2 bg-slate-800 border-2 border-white/10 rounded-2xl p-4 z-50 shadow-2xl"
+                      className="absolute top-full left-0 right-0 mt-2 bg-slate-800 border-2 border-white/10 rounded-2xl p-4 z-50 shadow-2xl max-h-80 overflow-y-auto custom-scrollbar"
                     >
-                      <div className="flex justify-between items-center mb-3 pb-2 border-b border-white/5">
-                        <span className="text-[10px] font-black text-white/40 uppercase tracking-widest">Select one or more</span>
-                        <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setGameState(prev => ({ ...prev, topic: '' }));
-                          }}
-                          className="text-[10px] font-black text-game-red uppercase hover:underline"
-                        >
-                          Clear All
-                        </button>
-                      </div>
-                      
-                      <div className="max-h-60 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
-                        {availableTopics.map(t => {
-                          const isSelected = gameState.topic.split(', ').filter(Boolean).includes(t);
-                          return (
-                            <button
-                              key={`select-topic-${t}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                let current = gameState.topic ? gameState.topic.split(', ').filter(Boolean) : [];
-                                if (current.includes(t)) {
-                                  current = current.filter(item => item !== t);
-                                } else {
-                                  current.push(t);
-                                }
-                                setGameState(prev => ({ ...prev, topic: current.join(', ') }));
-                              }}
-                              className={cn(
-                                "w-full flex items-center justify-between p-3 rounded-xl border-2 transition-all text-sm font-bold",
-                                isSelected 
-                                  ? "bg-game-green/10 border-game-green text-white" 
-                                  : "bg-slate-900 border-transparent text-white/40 hover:bg-white/5 hover:border-white/10"
-                              )}
-                            >
-                              <span className="truncate">{t}</span>
-                              {isSelected && <CheckCircle2 className="w-4 h-4 text-game-green shrink-0" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      
-                      <button 
-                        onClick={() => setIsTopicSelectorOpen(false)}
-                        className="w-full mt-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
-                      >
-                        Done
-                      </button>
+                      {modules.length === 0 ? (
+                        <div className="text-center py-8">
+                          <p className="text-sm text-white/20 font-black mb-4">NO MODULES CREATED</p>
+                          <button 
+                            onClick={() => {
+                              setView('teacher');
+                              setIsModuleSelectorOpen(false);
+                            }}
+                            className="text-xs font-black text-game-purple hover:underline"
+                          >
+                            GO TO SETTINGS TO CREATE ONE
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {modules.map(module => (
+                            <div key={`sel-mod-${module.id}`} className="space-y-2">
+                              <p className="text-[10px] font-black text-game-yellow uppercase tracking-widest px-2">{module.name}</p>
+                              {module.lessons.map(lesson => (
+                                <div key={`sel-les-${lesson.id}`} className="pl-2 space-y-1">
+                                  <p className="text-[9px] font-bold text-white/20 uppercase px-2">{lesson.name}</p>
+                                  {lesson.activities.map(activity => (
+                                    <button
+                                      key={`sel-act-${activity.id}`}
+                                      onClick={() => {
+                                        setGameState(prev => ({ 
+                                          ...prev, 
+                                          topic: activity.name, 
+                                          level: activity.level 
+                                        }));
+                                        setIsModuleSelectorOpen(false);
+                                      }}
+                                      className={cn(
+                                        "w-full flex items-center justify-between p-3 rounded-xl border-2 transition-all text-sm font-bold",
+                                        gameState.topic === activity.name 
+                                          ? "bg-game-purple/10 border-game-purple text-white" 
+                                          : "bg-slate-900 border-transparent text-white/40 hover:bg-white/5 hover:border-white/10"
+                                      )}
+                                    >
+                                      <span>{activity.name}</span>
+                                      <span className="text-[10px] opacity-40">{activity.type}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-black text-white/40 uppercase tracking-widest">Level</label>
-                <div className="grid grid-cols-4 gap-2">
-                  {['A1', 'A2', 'B1', 'B2'].map(l => (
-                    <button
-                      key={l}
-                      onClick={() => setGameState(prev => ({ ...prev, level: l as any }))}
-                      className={cn(
-                        "p-2 rounded-xl font-black border-2 transition-all",
-                        gameState.level === l ? "bg-game-purple border-white" : "bg-slate-900 border-white/10 text-white/40"
-                      )}
-                    >
-                      {l}
-                    </button>
-                  ))}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-black text-white/40 uppercase tracking-widest">Nivel Primario</label>
+                  <select 
+                    value={gameState.level.endsWith('NP') ? gameState.level : ''}
+                    onChange={e => setGameState(prev => ({ ...prev, level: e.target.value as Level }))}
+                    className={cn(
+                      "w-full bg-slate-900 border-2 rounded-xl p-3 font-bold outline-none appearance-none cursor-pointer transition-all",
+                      gameState.level.endsWith('NP') ? "border-game-purple text-white" : "border-white/10 text-white/40"
+                    )}
+                  >
+                    <option value="" disabled>Seleccionar...</option>
+                    <option value="Cuarto NP">Cuarto NP</option>
+                    <option value="Quinto NP">Quinto NP</option>
+                    <option value="Sexto NP">Sexto NP</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-black text-white/40 uppercase tracking-widest">Nivel Secundario</label>
+                  <select 
+                    value={gameState.level.endsWith('NS') ? gameState.level : ''}
+                    onChange={e => setGameState(prev => ({ ...prev, level: e.target.value as Level }))}
+                    className={cn(
+                      "w-full bg-slate-900 border-2 rounded-xl p-3 font-bold outline-none appearance-none cursor-pointer transition-all",
+                      gameState.level.endsWith('NS') ? "border-game-purple text-white" : "border-white/10 text-white/40"
+                    )}
+                  >
+                    <option value="" disabled>Seleccionar...</option>
+                    <option value="1ero NS">1ero NS</option>
+                    <option value="2do NS">2do NS</option>
+                    <option value="3ero NS">3ero NS</option>
+                    <option value="4to NS">4to NS</option>
+                    <option value="5to NS">5to NS</option>
+                    <option value="6to NS">6to NS</option>
+                  </select>
                 </div>
               </div>
 
@@ -398,14 +423,6 @@ export default function App() {
               >
                 <Play className="w-8 h-8 fill-current" />
                 START GAME
-              </button>
-
-              <button 
-                onClick={() => setView('teacher')}
-                className="w-full py-3 bg-white/5 text-sm font-bold rounded-xl hover:bg-white/10 transition-all flex items-center justify-center gap-2"
-              >
-                <Layout className="w-4 h-4" />
-                TEACHER PANEL
               </button>
             </div>
 
@@ -688,121 +705,393 @@ export default function App() {
             initial={{ opacity: 0, x: 100 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -100 }}
-            className="flex-1 flex flex-col p-8"
+            className="flex-1 flex flex-col p-8 overflow-y-auto"
           >
-            <div className="flex items-center justify-between mb-12">
-              <h2 className="text-4xl font-black text-game-purple flex items-center gap-4">
-                <Layout className="w-10 h-10" />
-                TEACHER PANEL
-              </h2>
-              <button onClick={() => setView('setup')} className="p-4 bg-white/10 rounded-2xl hover:bg-white/20">
-                <Home className="w-6 h-6" />
-              </button>
+            <div className="flex items-center justify-between mb-8">
+              <div className="flex items-center gap-4">
+                <button 
+                  onClick={() => {
+                    if (settingsStep === 'questions') setSettingsStep('activity-type');
+                    else if (settingsStep === 'activity-type') setSettingsStep('modules');
+                    else setView('setup');
+                  }} 
+                  className="p-3 bg-white/5 rounded-xl hover:bg-white/10 transition-all"
+                >
+                  <Home className="w-6 h-6" />
+                </button>
+                <h2 className="text-4xl font-black text-game-purple flex items-center gap-4">
+                  <Settings className="w-10 h-10" />
+                  SETTINGS
+                </h2>
+              </div>
+              
+              {/* Breadcrumbs */}
+              <div className="flex items-center gap-2 text-sm font-bold text-white/40">
+                <span className={cn(settingsStep === 'modules' && "text-game-purple")}>Modules</span>
+                <ChevronRight className="w-4 h-4" />
+                <span className={cn(settingsStep === 'activity-type' && "text-game-purple")}>Activity Type</span>
+                <ChevronRight className="w-4 h-4" />
+                <span className={cn(settingsStep === 'questions' && "text-game-purple")}>Questions</span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              {/* Topic Management Section */}
-              <div className="game-panel p-8 space-y-6">
-                <h3 className="text-xl font-black flex items-center gap-2">
-                  <Settings className="w-5 h-5" /> MANAGE TOPICS
-                </h3>
-                
-                <div className="flex gap-2">
-                  <input 
-                    type="text" 
-                    placeholder="New topic..."
-                    value={newTopicInput}
-                    onChange={e => setNewTopicInput(e.target.value)}
-                    className="flex-1 bg-slate-900 border-2 border-white/10 rounded-xl p-2 text-sm font-bold outline-none focus:border-game-purple"
-                  />
-                  <button 
-                    onClick={addTopic}
-                    className="p-2 bg-game-purple rounded-xl hover:scale-105 transition-all"
-                  >
-                    <Plus className="w-5 h-5" />
-                  </button>
-                </div>
-
-                <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
-                  {availableTopics.map(t => (
-                    <div key={`manage-topic-${t}`} className="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-white/5 group">
-                      <span className="font-bold text-sm">{t}</span>
+            <div className="max-w-4xl mx-auto w-full">
+              {settingsStep === 'modules' && (
+                <div className="space-y-8">
+                  {/* Module Creation */}
+                  <div className="game-panel p-8 space-y-6">
+                    <h3 className="text-2xl font-black flex items-center gap-2 text-game-yellow">
+                      <Plus className="w-6 h-6" /> ADD NEW MODULE
+                    </h3>
+                    <div className="flex gap-4">
+                      <input 
+                        type="text" 
+                        placeholder="Module name (e.g., Unit 1: Greetings)"
+                        value={newModuleName}
+                        onChange={e => setNewModuleName(e.target.value)}
+                        className="flex-1 bg-slate-900 border-2 border-white/10 rounded-2xl p-4 font-bold outline-none focus:border-game-purple"
+                      />
                       <button 
-                        onClick={() => removeTopic(t)}
-                        className="text-white/20 hover:text-game-red transition-all opacity-0 group-hover:opacity-100"
+                        onClick={() => {
+                          if (!newModuleName.trim()) return;
+                          const newModule: Module = { id: Math.random().toString(36).substr(2, 9), name: newModuleName, lessons: [] };
+                          const updated = [...modules, newModule];
+                          setModules(updated);
+                          localStorage.setItem('edugames_modules', JSON.stringify(updated));
+                          setNewModuleName('');
+                        }}
+                        className="px-8 bg-game-purple rounded-2xl font-black hover:scale-105 transition-all"
                       >
-                        <XCircle className="w-4 h-4" />
+                        CREATE
                       </button>
                     </div>
-                  ))}
-                </div>
-              </div>
+                  </div>
 
-              {/* Upload Section */}
-              <div className="game-panel p-8 space-y-6">
-                <h3 className="text-xl font-black flex items-center gap-2">
-                  <Upload className="w-5 h-5" /> UPLOAD PDF
-                </h3>
-                <div className="border-4 border-dashed border-white/10 rounded-3xl p-12 flex flex-col items-center justify-center text-center hover:border-game-purple transition-all cursor-pointer relative">
-                  <input type="file" accept=".pdf" onChange={handleFileUpload} className="absolute inset-0 opacity-0 cursor-pointer" />
-                  <Plus className="w-12 h-12 text-white/20 mb-4" />
-                  <p className="font-bold text-white/40">Drag & drop or click to upload exercises</p>
-                </div>
-
-                <div className="pt-6 border-t border-white/5">
-                  <h3 className="text-xl font-black flex items-center gap-2 mb-4">
-                    <Zap className="w-5 h-5 text-game-yellow" /> AI GENERATOR
-                  </h3>
-                  <button 
-                    onClick={async () => {
-                      if (!gameState.topic) return;
-                      const newEx: Exercise = {
-                        id: Math.random().toString(36).substr(2, 9),
-                        topic: gameState.topic,
-                        level: gameState.level,
-                        questions: [], // In real app, generate multiple
-                        fileName: 'AI Generated'
-                      };
-                      const updated = [...exercises, newEx];
-                      setExercises(updated);
-                      localStorage.setItem('edugames_exercises', JSON.stringify(updated));
-                    }}
-                    className="w-full py-4 bg-game-yellow text-black font-black rounded-2xl shadow-[0_4px_0_#B8860B] hover:translate-y-[2px] hover:shadow-[0_2px_0_#B8860B] transition-all"
-                  >
-                    GENERATE EXERCISE
-                  </button>
-                </div>
-              </div>
-
-              {/* Exercises List */}
-              <div className="md:col-span-2 game-panel p-8">
-                <h3 className="text-xl font-black mb-6 flex items-center gap-2">
-                  <FileText className="w-5 h-5" /> SAVED EXERCISES
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {exercises.length > 0 ? exercises.map((ex, i) => (
-                    <button 
-                      key={`${ex.id}-${i}`}
-                      onClick={() => {
-                        setGameState(prev => ({ ...prev, topic: ex.topic, level: ex.level }));
-                        startGame();
-                      }}
-                      className="bg-slate-900 p-6 rounded-2xl border-2 border-white/5 hover:border-game-purple transition-all text-left flex items-center justify-between group"
-                    >
-                      <div>
-                        <p className="text-xs font-black text-game-purple uppercase mb-1">{ex.level}</p>
-                        <p className="text-xl font-black">{ex.topic}</p>
-                        {ex.fileName && <p className="text-xs text-white/20 mt-2">{ex.fileName}</p>}
+                  {/* Modules List */}
+                  <div className="grid grid-cols-1 gap-4">
+                    {modules.map(module => (
+                      <div key={module.id} className="game-panel p-6 border-2 border-white/5 hover:border-game-purple/30 transition-all">
+                        <div className="flex items-center justify-between mb-4">
+                          <h4 className="text-xl font-black text-white">{module.name}</h4>
+                          <button 
+                            onClick={() => {
+                              const updated = modules.filter(m => m.id !== module.id);
+                              setModules(updated);
+                              localStorage.setItem('edugames_modules', JSON.stringify(updated));
+                            }}
+                            className="text-white/20 hover:text-game-red transition-all"
+                          >
+                            <XCircle className="w-5 h-5" />
+                          </button>
+                        </div>
+                        
+                        {/* Lessons in Module */}
+                        <div className="space-y-3 pl-6 border-l-2 border-white/10">
+                          {module.lessons.map(lesson => (
+                            <div key={lesson.id} className="flex items-center justify-between bg-white/5 p-4 rounded-xl">
+                              <span className="font-bold">{lesson.name}</span>
+                              <div className="flex gap-2">
+                                <button 
+                                  onClick={() => {
+                                    setCurrentEditingModule(module);
+                                    setCurrentEditingLesson(lesson);
+                                    setSettingsStep('activity-type');
+                                  }}
+                                  className="px-4 py-2 bg-game-blue text-xs font-black rounded-lg hover:scale-105 transition-all"
+                                >
+                                  ADD ACTIVITY
+                                </button>
+                                <button 
+                                  onClick={() => {
+                                    const updated = modules.map(m => m.id === module.id ? { ...m, lessons: m.lessons.filter(l => l.id !== lesson.id) } : m);
+                                    setModules(updated);
+                                    localStorage.setItem('edugames_modules', JSON.stringify(updated));
+                                  }}
+                                  className="p-2 text-white/20 hover:text-game-red"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                          
+                          {/* Add Lesson Input */}
+                          <div className="flex gap-2 pt-2">
+                            <input 
+                              type="text" 
+                              placeholder="New lesson name..."
+                              className="flex-1 bg-slate-900 border border-white/10 rounded-lg p-2 text-xs font-bold outline-none focus:border-game-blue"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  const name = (e.target as HTMLInputElement).value;
+                                  if (!name.trim()) return;
+                                  const newLesson: Lesson = { id: Math.random().toString(36).substr(2, 9), name, activities: [] };
+                                  const updated = modules.map(m => m.id === module.id ? { ...m, lessons: [...m.lessons, newLesson] } : m);
+                                  setModules(updated);
+                                  localStorage.setItem('edugames_modules', JSON.stringify(updated));
+                                  (e.target as HTMLInputElement).value = '';
+                                }
+                              }}
+                            />
+                            <span className="text-[10px] text-white/20 flex items-center">Press Enter</span>
+                          </div>
+                        </div>
                       </div>
-                      <ChevronRight className="w-6 h-6 text-white/20 group-hover:text-game-purple transition-all" />
-                    </button>
-                  )) : (
-                    <div className="col-span-full py-20 text-center text-white/20 font-black italic">
-                      NO EXERCISES SAVED YET
-                    </div>
-                  )}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {settingsStep === 'activity-type' && (
+                <div className="space-y-8">
+                  <div className="game-panel p-8 text-center">
+                    <h3 className="text-2xl font-black mb-2">CREATE ACTIVITY</h3>
+                    <p className="text-white/40 font-bold mb-8">Module: {currentEditingModule?.name} / Lesson: {currentEditingLesson?.name}</p>
+                    
+                    <div className="space-y-6 max-w-md mx-auto">
+                      <div className="space-y-2 text-left">
+                        <label className="text-xs font-black text-white/40 uppercase tracking-widest">Activity Name</label>
+                        <input 
+                          type="text" 
+                          placeholder="e.g., Vocabulary Quiz"
+                          value={newActivityName}
+                          onChange={e => setNewActivityName(e.target.value)}
+                          className="w-full bg-slate-900 border-2 border-white/10 rounded-2xl p-4 font-bold outline-none focus:border-game-purple"
+                        />
+                      </div>
+
+                      <div className="space-y-2 text-left">
+                        <label className="text-xs font-black text-white/40 uppercase tracking-widest">Exercise Type</label>
+                        <div className="grid grid-cols-1 gap-2">
+                          {(['Multiple Choice', 'Complete Sentences', 'Vocabulary with Images', 'Unscramble', 'Fill in the blanks'] as ExerciseType[]).map(type => (
+                            <button
+                              key={type}
+                              onClick={() => setNewActivityType(type)}
+                              className={cn(
+                                "p-4 rounded-xl font-bold border-2 text-left transition-all flex justify-between items-center",
+                                newActivityType === type ? "bg-game-purple border-white" : "bg-slate-900 border-white/10 text-white/40"
+                              )}
+                            >
+                              {type}
+                              {newActivityType === type && <CheckCircle2 className="w-5 h-5" />}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 text-left">
+                        <label className="text-xs font-black text-white/40 uppercase tracking-widest">Select Grade (Level)</label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(['Cuarto NP', 'Quinto NP', 'Sexto NP', '1ero NS', '2do NS', '3ero NS', '4to NS', '5to NS', '6to NS'] as Level[]).map(level => (
+                            <button
+                              key={level}
+                              onClick={() => setNewActivityLevel(level)}
+                              className={cn(
+                                "p-2 rounded-xl font-bold border-2 text-xs transition-all",
+                                newActivityLevel === level ? "bg-game-purple border-white" : "bg-slate-900 border-white/10 text-white/40"
+                              )}
+                            >
+                              {level}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button 
+                        onClick={() => {
+                          if (!newActivityName.trim()) return;
+                          const newActivity: Activity = { 
+                            id: Math.random().toString(36).substr(2, 9), 
+                            name: newActivityName, 
+                            type: newActivityType, 
+                            level: newActivityLevel,
+                            questions: [] 
+                          };
+                          setCurrentEditingActivity(newActivity);
+                          setSettingsStep('questions');
+                        }}
+                        className="w-full py-6 bg-game-green text-xl font-black rounded-2xl shadow-[0_4px_0_#228B22] hover:translate-y-[2px] transition-all"
+                      >
+                        NEXT: ADD QUESTIONS
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {settingsStep === 'questions' && (
+                <div className="space-y-8">
+                  <div className="game-panel p-8">
+                    <div className="flex justify-between items-center mb-8">
+                      <div>
+                        <h3 className="text-2xl font-black text-game-yellow">ADD QUESTIONS</h3>
+                        <p className="text-white/40 font-bold">Activity: {currentEditingActivity?.name} ({currentEditingActivity?.type})</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button 
+                          onClick={async () => {
+                            // AI Generation logic
+                            setIsChatLoading(true);
+                            try {
+                              const { generateQuestion } = await import('./services/geminiService');
+                              const q = await generateQuestion(
+                                currentEditingActivity?.name || 'English', 
+                                currentEditingActivity?.level || gameState.level,
+                                currentEditingActivity?.type
+                              );
+                              const newQ: Question = {
+                                id: Math.random().toString(36).substr(2, 9),
+                                type: currentEditingActivity?.type || 'Multiple Choice',
+                                question: q.question || 'New Question',
+                                options: q.options,
+                                correctAnswer: q.correctAnswer || ''
+                              };
+                              setCurrentEditingActivity(prev => prev ? { ...prev, questions: [...prev.questions, newQ] } : null);
+                            } catch (e) {
+                              console.error(e);
+                            } finally {
+                              setIsChatLoading(false);
+                            }
+                          }}
+                          className="px-6 py-3 bg-game-yellow text-black font-black rounded-xl hover:scale-105 transition-all flex items-center gap-2"
+                        >
+                          <Zap className="w-5 h-5 fill-current" /> CREATE WITH IA
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Manual Question Form */}
+                    <div className="bg-white/5 p-6 rounded-2xl space-y-4 mb-8">
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-white/40 uppercase tracking-widest">Question Text</label>
+                        <input 
+                          type="text" 
+                          value={manualQuestion}
+                          onChange={e => setManualQuestion(e.target.value)}
+                          className="w-full bg-slate-900 border-2 border-white/10 rounded-xl p-3 font-bold outline-none focus:border-game-purple"
+                        />
+                      </div>
+                      
+                      {currentEditingActivity?.type === 'Multiple Choice' && (
+                        <div className="grid grid-cols-2 gap-4">
+                          {manualOptions.map((opt, i) => (
+                            <div key={`opt-input-${i}`} className="space-y-1">
+                              <label className="text-[10px] font-black text-white/20 uppercase">Option {i + 1}</label>
+                              <input 
+                                type="text" 
+                                value={opt}
+                                onChange={e => {
+                                  const updated = [...manualOptions];
+                                  updated[i] = e.target.value;
+                                  setManualOptions(updated);
+                                }}
+                                className="w-full bg-slate-900 border border-white/10 rounded-lg p-2 text-sm font-bold outline-none focus:border-game-blue"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-white/40 uppercase tracking-widest">Correct Answer</label>
+                        <input 
+                          type="text" 
+                          value={manualAnswer}
+                          onChange={e => setManualAnswer(e.target.value)}
+                          className="w-full bg-slate-900 border-2 border-white/10 rounded-xl p-3 font-bold outline-none focus:border-game-green"
+                        />
+                      </div>
+
+                      <button 
+                        onClick={() => {
+                          if (!manualQuestion.trim() || !manualAnswer.trim()) return;
+                          const newQ: Question = {
+                            id: Math.random().toString(36).substr(2, 9),
+                            type: currentEditingActivity?.type || 'Multiple Choice',
+                            question: manualQuestion,
+                            options: currentEditingActivity?.type === 'Multiple Choice' ? manualOptions : undefined,
+                            correctAnswer: manualAnswer
+                          };
+                          setCurrentEditingActivity(prev => prev ? { ...prev, questions: [...prev.questions, newQ] } : null);
+                          setManualQuestion('');
+                          setManualAnswer('');
+                          setManualOptions(['', '', '', '']);
+                        }}
+                        className="w-full py-4 bg-white/10 rounded-xl font-black hover:bg-white/20 transition-all"
+                      >
+                        ADD TO LIST
+                      </button>
+                    </div>
+
+                    {/* Questions List */}
+                    <div className="space-y-4">
+                      <h4 className="text-lg font-black text-white/40">ADDED QUESTIONS ({currentEditingActivity?.questions.length})</h4>
+                      {currentEditingActivity?.questions.map((q, i) => (
+                        <div key={q.id} className="flex items-center justify-between bg-slate-900 p-4 rounded-xl border border-white/5">
+                          <div>
+                            <span className="text-xs text-game-purple font-black mr-2">#{i + 1}</span>
+                            <span className="font-bold">{q.question}</span>
+                            <p className="text-[10px] text-game-green font-black mt-1">ANS: {q.correctAnswer}</p>
+                          </div>
+                          <button 
+                            onClick={() => {
+                              setCurrentEditingActivity(prev => prev ? { ...prev, questions: prev.questions.filter(item => item.id !== q.id) } : null);
+                            }}
+                            className="text-white/20 hover:text-game-red"
+                          >
+                            <XCircle className="w-5 h-5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-12 pt-8 border-t border-white/10 flex gap-4">
+                      <button 
+                        onClick={() => setSettingsStep('activity-type')}
+                        className="flex-1 py-4 bg-white/5 rounded-2xl font-black hover:bg-white/10 transition-all"
+                      >
+                        CANCEL
+                      </button>
+                      <button 
+                        onClick={() => {
+                          if (!currentEditingActivity || !currentEditingModule || !currentEditingLesson) return;
+                          
+                          const updatedModules = modules.map(m => {
+                            if (m.id === currentEditingModule.id) {
+                              return {
+                                ...m,
+                                lessons: m.lessons.map(l => {
+                                  if (l.id === currentEditingLesson.id) {
+                                    return {
+                                      ...l,
+                                      activities: [...l.activities, currentEditingActivity]
+                                    };
+                                  }
+                                  return l;
+                                })
+                              };
+                            }
+                            return m;
+                          });
+
+                          setModules(updatedModules);
+                          localStorage.setItem('edugames_modules', JSON.stringify(updatedModules));
+                          
+                          // Reset and go back
+                          setSettingsStep('modules');
+                          setCurrentEditingModule(null);
+                          setCurrentEditingLesson(null);
+                          setCurrentEditingActivity(null);
+                          setNewActivityName('');
+                        }}
+                        className="flex-[2] py-4 bg-game-purple rounded-2xl font-black shadow-[0_4px_0_#6A0DAD] hover:translate-y-[2px] transition-all"
+                      >
+                        SAVE ACTIVITY & FINISH
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </motion.div>
         )}
@@ -810,6 +1099,70 @@ export default function App() {
 
       {/* AI Assistant Floating Button */}
       <div className="fixed bottom-4 right-4 z-[60]">
+        <AnimatePresence>
+          {isPasswordPromptOpen && (
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="absolute bottom-40 right-0 w-64 bg-slate-900 border-2 border-game-purple rounded-2xl shadow-2xl p-6 flex flex-col gap-4 z-[70]"
+            >
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-black text-game-purple uppercase tracking-widest">Admin Access</span>
+                <button onClick={() => {
+                  setIsPasswordPromptOpen(false);
+                  setAdminCodeInput('');
+                  setPasswordError(false);
+                }}>
+                  <XCircle className="w-4 h-4 text-white/20 hover:text-white" />
+                </button>
+              </div>
+              <div className="space-y-2">
+                <input 
+                  type="password"
+                  placeholder="Enter code..."
+                  value={adminCodeInput}
+                  onChange={e => {
+                    setAdminCodeInput(e.target.value);
+                    setPasswordError(false);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      if (adminCodeInput === "ALi") {
+                        setView('teacher');
+                        setIsPasswordPromptOpen(false);
+                        setAdminCodeInput('');
+                      } else {
+                        setPasswordError(true);
+                      }
+                    }
+                  }}
+                  className={cn(
+                    "w-full bg-slate-800 border-2 rounded-xl p-2 text-sm font-bold outline-none transition-all",
+                    passwordError ? "border-game-red animate-shake" : "border-white/10 focus:border-game-purple"
+                  )}
+                  autoFocus
+                />
+                {passwordError && <p className="text-[10px] text-game-red font-bold text-center">Incorrect Code</p>}
+              </div>
+              <button 
+                onClick={() => {
+                  if (adminCodeInput === "ALi") {
+                    setView('teacher');
+                    setIsPasswordPromptOpen(false);
+                    setAdminCodeInput('');
+                  } else {
+                    setPasswordError(true);
+                  }
+                }}
+                className="w-full py-2 bg-game-purple rounded-xl text-xs font-black hover:scale-105 transition-all"
+              >
+                UNLOCK
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <AnimatePresence>
           {isChatOpen && (
             <motion.div 
@@ -853,12 +1206,25 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-        <button 
-          onClick={() => setIsChatOpen(!isChatOpen)}
-          className="w-16 h-16 bg-game-purple rounded-full shadow-xl flex items-center justify-center hover:scale-110 transition-all active:scale-95 border-4 border-white/10"
-        >
-          <Zap className="w-8 h-8 text-white fill-current" />
-        </button>
+
+        {view !== 'teacher' && (
+          <div className="flex flex-col gap-3 items-center">
+            <button 
+              onClick={() => setIsPasswordPromptOpen(!isPasswordPromptOpen)}
+              className="w-12 h-12 bg-white/5 hover:bg-white/10 rounded-full flex items-center justify-center transition-all group border-2 border-white/10"
+              title="Ajustes"
+            >
+              <Settings className="w-6 h-6 text-white/40 group-hover:text-game-yellow group-hover:rotate-90 transition-all duration-500" />
+            </button>
+            
+            <button 
+              onClick={() => setIsChatOpen(!isChatOpen)}
+              className="w-16 h-16 bg-game-purple rounded-full shadow-xl flex items-center justify-center hover:scale-110 transition-all active:scale-95 border-4 border-white/10"
+            >
+              <Zap className="w-8 h-8 text-white fill-current" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,16 +1,23 @@
 import {GoogleGenAI, Type} from "@google/genai";
+import { Question, ExerciseType } from "../types";
 
 const ai = new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY || ""});
 
-export interface Question {
-  id: string;
-  question: string;
-  options: string[];
-  correctAnswer: string;
-}
+export async function generateQuestion(topic: string, level: string, type: ExerciseType = 'Multiple Choice'): Promise<Partial<Question>> {
+  let typeInstruction = "";
+  if (type === 'Multiple Choice') {
+    typeInstruction = "JSON: id, question, options[4], correctAnswer.";
+  } else if (type === 'Unscramble') {
+    typeInstruction = "JSON: id, question (scrambled sentence), correctAnswer (unscrambled sentence).";
+  } else if (type === 'Fill in the blanks') {
+    typeInstruction = "JSON: id, question (sentence with ___), correctAnswer (the missing word).";
+  } else if (type === 'Complete Sentences') {
+    typeInstruction = "JSON: id, question (start of sentence), correctAnswer (completion).";
+  } else {
+    typeInstruction = "JSON: id, question, correctAnswer.";
+  }
 
-export async function generateQuestion(topic: string, level: string): Promise<Question> {
-  const prompt = `Generate 1 English quiz question. Topic: ${topic}, Level: ${level}. JSON: id, question, options[4], correctAnswer.`;
+  const prompt = `Generate 1 English quiz question of type '${type}' for a student in ${level} (School grade). Topic: ${topic}. ${typeInstruction}`;
 
   try {
     const response = await ai.models.generateContent({
